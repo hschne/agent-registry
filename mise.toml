@@ -17,10 +17,10 @@ run = "cargo fmt --all -- --check"
 run = "cargo clippy --locked --all-targets -- -D warnings"
 
 [tasks."check:claude"]
-run = "node --check hooks/agent-registry/claude.mjs"
+run = "node --check plugin/hooks/claude.mjs"
 
 [tasks."check:pi"]
-run = "node --check hooks/agent-registry/pi.ts"
+run = "node --check plugin/extensions/pi.ts"
 
 [tasks.check]
 depends = ["fmt:check", "lint", "check:claude", "check:pi"]

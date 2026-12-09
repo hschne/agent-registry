@@ -7,8 +7,8 @@
   "license": "MIT",
   "repository": "github:hschne/agent-registry",
   "pi": {
-    "extensions": ["./hooks/agent-registry/pi.ts"],
-    "skills": ["./skills"],
+    "extensions": ["./plugin/extensions/pi.ts"],
+    "skills": ["./plugin/skills"],
     "changelogPath": ""
   },
   "peerDependencies": {
