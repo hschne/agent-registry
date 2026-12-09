@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "agr",
-      "source": "./plugin",
+      "source": "./",
       "description": "Register Claude Code sessions with agr and teach the agent to tag and find them"
     }
   ]
