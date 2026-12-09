@@ -1,0 +1,29 @@
+[settings]
+idiomatic_version_file_enable_tools = ["node", "rust"]
+
+[tools]
+hk = "2.15.0"
+
+[hooks]
+postinstall = "hk install --mise"
+
+[tasks.fmt]
+run = "cargo fmt --all"
+
+[tasks."fmt:check"]
+run = "cargo fmt --all -- --check"
+
+[tasks.lint]
+run = "cargo clippy --locked --all-targets -- -D warnings"
+
+[tasks."check:claude"]
+run = "node --check hooks/agent-registry/claude.mjs"
+
+[tasks."check:pi"]
+run = "node --check hooks/agent-registry/pi.ts"
+
+[tasks.check]
+depends = ["fmt:check", "lint", "check:claude", "check:pi"]
+
+[tasks.build]
+run = "cargo build --locked"

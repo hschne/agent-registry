@@ -1,0 +1,9 @@
+{
+  "name": "agr",
+  "description": "Register Claude Code sessions with agr and teach the agent to tag and find them",
+  "version": "1.1.0",
+  "author": { "name": "Hans Schnedlitz" },
+  "homepage": "https://github.com/hschne/agent-registry",
+  "repository": "https://github.com/hschne/agent-registry",
+  "license": "MIT"
+}

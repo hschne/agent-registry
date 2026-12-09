@@ -1,0 +1,12 @@
+amends "hk:/Config.pkl"
+
+hooks {
+  ["pre-commit"] {
+    steps {
+      ["rustfmt"] {
+        glob = List("**/*.rs", "Cargo.toml", "rust-toolchain.toml")
+        check = "mise run fmt:check"
+      }
+    }
+  }
+}

@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      - run: rustup toolchain install --no-self-update
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: node --check hooks/agent-registry/claude.mjs
+      - run: node --check hooks/agent-registry/pi.ts
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install --no-self-update
+      - run: rustup target add "$TARGET"
+      - name: Install musl C compiler
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build agr
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then export CC=musl-gcc; fi
+          cargo build --release --locked --target "$TARGET"
+      - name: Package binary
+        shell: bash
+        run: |
+          binary="target/$TARGET/release/agr"
+          version="$("$binary" --version)"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$version" != "agr ${GITHUB_REF_NAME#v}" ]]; then
+            printf 'Tag %s does not match %s\n' "$GITHUB_REF_NAME" "$version" >&2
+            exit 1
+          fi
+
+          package="$RUNNER_TEMP/package"
+          archive="agr-$TARGET.tar.gz"
+          mkdir -p "$package" "$RUNNER_TEMP/dist"
+          install -m755 "$binary" "$package/agr"
+          cp LICENSE README.md "$package/"
+          cd "$RUNNER_TEMP/dist"
+          tar -czf "$archive" -C "$package" .
+          shasum -a 256 "$archive" > "$archive.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agr-${{ matrix.target }}
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: agr-*
+          merge-multiple: true
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" dist/agr-*
+          --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

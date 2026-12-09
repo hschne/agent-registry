@@ -1,0 +1,17 @@
+{
+  "name": "agr",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Register Pi sessions with agr and teach the agent to tag and find them",
+  "keywords": ["pi-package"],
+  "license": "MIT",
+  "repository": "github:hschne/agent-registry",
+  "pi": {
+    "extensions": ["./hooks/agent-registry/pi.ts"],
+    "skills": ["./skills"],
+    "changelogPath": ""
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}

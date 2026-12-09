@@ -1,0 +1,14 @@
+{
+  "name": "agent-registry",
+  "description": "agr, a local registry for agent sessions",
+  "owner": {
+    "name": "Hans Schnedlitz"
+  },
+  "plugins": [
+    {
+      "name": "agr",
+      "source": "./",
+      "description": "Register Claude Code sessions with agr and teach the agent to tag and find them"
+    }
+  ]
+}
