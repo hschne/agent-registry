@@ -47,7 +47,7 @@ The `sessions` table has `session_id`, `harness`, `cwd`, `status`, `metadata`, `
 
 ## Record tool results
 
-Install `jq` and add a rule to `~/.config/agr/rules.toml` (respects `XDG_CONFIG_HOME`):
+Add a rule to `~/.config/agr/rules.toml`:
 
 ```toml
 [[observe]]
@@ -55,7 +55,7 @@ tool = "mcp__linear__save_issue"
 record.linear_issues = 'select(.input | has("id") | not) | .result.url // empty'
 ```
 
-`record.<key>` runs a jq filter over `{tool, input, result}` and adds new values to that key’s list. For Bash, use `tool = "bash"` and optionally a command prefix such as `command = "gh pr create"`.
+Filters use [jq-compatible syntax](https://gedenkt.at/jaq/manual/).
 
 Preview with `agr observe --dry-run < tool-call.json`.
 

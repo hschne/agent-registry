@@ -1,6 +1,6 @@
 [package]
 name = "agent-registry"
-version = "1.2.0"
+version = "1.2.1"
 edition = "2024"
 description = "A local registry for agent sessions"
 license = "MIT"
@@ -14,6 +14,9 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
+jaq-core = "3.1"
+jaq-json = { version = "2.0", features = ["serde"] }
+jaq-std = "3.0"
 json-patch = "4"
 rusqlite = { version = "0.39", features = ["bundled", "extra_check", "hooks"] }
 serde = { version = "1", features = ["derive"] }

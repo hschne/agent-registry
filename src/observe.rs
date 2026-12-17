@@ -1,11 +1,11 @@
-use std::{
-    env, fs,
-    io::Write,
-    path::PathBuf,
-    process::{Command, Stdio},
-};
+use std::{env, fs, path::PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
+use jaq_core::{
+    Compiler, Ctx, Vars, data,
+    load::{Arena, File, Loader},
+};
+use jaq_json::Val;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -89,38 +89,33 @@ pub(super) fn records(call: &ToolCall, include_jq_errors: bool) -> Result<Vec<Re
     Ok(records)
 }
 
-fn evaluate(call: &ToolCall, filter: &str, include_jq_errors: bool) -> Result<Vec<Value>> {
-    let data = serde_json::to_vec(call)?;
-    let mut child = Command::new("jq")
-        .args(["-c", "--", filter])
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("start jq (required for observation rules)")?;
-    let mut stdin = child.stdin.take().context("open jq stdin")?;
-    let (written, output) = std::thread::scope(|scope| {
-        let writer = scope.spawn(move || stdin.write_all(&data));
-        let output = child.wait_with_output();
-        (writer.join().expect("jq stdin writer panicked"), output)
-    });
-    let output = output.context("wait for jq")?;
-    if !output.status.success() {
-        if include_jq_errors {
-            bail!(
-                "jq failed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            );
-        }
-        bail!(
-            "jq failed ({}); use agr observe --dry-run to inspect the filter error",
-            output.status
-        );
-    }
-    written.context("send tool call to jq")?;
-    serde_json::Deserializer::from_slice(&output.stdout)
-        .into_iter()
-        .collect::<serde_json::Result<_>>()
-        .context("read jq output")
+fn evaluate(call: &ToolCall, code: &str, include_jq_errors: bool) -> Result<Vec<Value>> {
+    let input: Val = serde_json::from_value(serde_json::to_value(call)?)?;
+    let defs = jaq_core::defs()
+        .chain(jaq_std::defs())
+        .chain(jaq_json::defs());
+    let arena = Arena::default();
+    let modules = Loader::new(defs)
+        .load(&arena, File { code, path: () })
+        .map_err(|errors| anyhow!("invalid jq filter: {errors:?}"))?;
+    let funs = jaq_core::funs()
+        .chain(jaq_std::funs().filter(|(name, _, _)| *name != "env"))
+        .chain(jaq_json::funs());
+    let filter = Compiler::default()
+        .with_funs(funs)
+        .compile(modules)
+        .map_err(|errors| anyhow!("invalid jq filter: {errors:?}"))?;
+    let context = Ctx::<data::JustLut<Val>>::new(&filter.lut, Vars::new([]));
+    filter
+        .id
+        .run((context, input))
+        .map(|result| match result {
+            Ok(value) => serde_json::from_str(&value.to_string()).context("read filter output"),
+            Err(exception) if include_jq_errors => match exception.get_err() {
+                Ok(error) => bail!("jq filter failed: {error}"),
+                Err(_) => bail!("jq filter halted"),
+            },
+            Err(_) => bail!("jq filter failed; use agr observe --dry-run to inspect the error"),
+        })
+        .collect()
 }

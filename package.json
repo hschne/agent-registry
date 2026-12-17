@@ -1,6 +1,6 @@
 {
   "name": "agr",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "Register Pi sessions with agr and teach the agent to tag and find them",
   "keywords": [
