@@ -1,3 +1,4 @@
+mod observe;
 mod registry;
 
 use std::{
@@ -37,6 +38,15 @@ enum Command {
         #[arg(env = "AGR_SESSION_ID", hide_env_values = true, value_parser = NonEmptyStringValueParser::new())]
         session_id: String,
     },
+    /// Read a successful tool call from stdin and record values selected by the user's rules.
+    Observe {
+        /// Native session ID. Defaults to the current session inside an agr-enabled agent.
+        #[arg(env = "AGR_SESSION_ID", hide_env_values = true, value_parser = NonEmptyStringValueParser::new(), required_unless_present = "dry_run")]
+        session_id: Option<String>,
+        /// Print the records selected by the rules without opening the database.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Execute one read-only SQLite statement and print a JSON array.
     Query { sql: String },
 }
@@ -63,26 +73,56 @@ fn run(cli: Cli) -> Result<()> {
         bail!("--cwd must be an absolute launch directory");
     }
 
-    let mut connection = registry::open(&database_path(cli.db)?)?;
     match cli.command {
         Command::Register {
             session_id,
             harness,
             cwd,
-        } => registry::register(&connection, &session_id, &harness, &cwd),
+        } => registry::register(
+            &registry::open(&database_path(cli.db)?)?,
+            &session_id,
+            &harness,
+            &cwd,
+        ),
         Command::Update { session_id } => {
             let patch = serde_json::from_reader(io::stdin().lock())
                 .context("read JSON Patch array from stdin")?;
-            registry::update(&mut connection, &session_id, &patch)
+            registry::update(
+                &mut registry::open(&database_path(cli.db)?)?,
+                &session_id,
+                &patch,
+            )
         }
-        Command::Query { sql } => {
-            let rows = registry::query(&connection, &sql)?;
-            let mut stdout = io::stdout().lock();
-            serde_json::to_writer(&mut stdout, &rows)?;
-            writeln!(stdout)?;
-            Ok(())
+        Command::Observe {
+            session_id,
+            dry_run,
+        } => {
+            let call =
+                serde_json::from_reader(io::stdin().lock()).context("read tool call from stdin")?;
+            let candidates = observe::records(&call, dry_run)?;
+            if dry_run || candidates.is_empty() {
+                return print_json(&candidates);
+            }
+            let session_id = session_id.context("observe requires a session ID")?;
+            let changes = registry::record(
+                &mut registry::open(&database_path(cli.db)?)?,
+                &session_id,
+                candidates,
+            )?;
+            print_json(&changes)
         }
+        Command::Query { sql } => print_json(&registry::query(
+            &registry::open(&database_path(cli.db)?)?,
+            &sql,
+        )?),
     }
+}
+
+fn print_json(value: &impl serde::Serialize) -> Result<()> {
+    let mut stdout = io::stdout().lock();
+    serde_json::to_writer(&mut stdout, value)?;
+    writeln!(stdout)?;
+    Ok(())
 }
 
 fn main() -> ExitCode {

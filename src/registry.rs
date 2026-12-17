@@ -7,7 +7,14 @@ use rusqlite::{
     hooks::{AuthAction, AuthContext, Authorization},
     types::ValueRef,
 };
+use serde::Serialize;
 use serde_json::{Map, Number, Value, json};
+
+#[derive(Serialize)]
+pub(super) struct Record {
+    pub key: String,
+    pub value: Value,
+}
 
 pub(super) fn open(path: &Path) -> Result<Connection> {
     if let Some(parent) = path
@@ -69,15 +76,8 @@ pub(super) fn update(connection: &mut Connection, session_id: &str, patch: &Patc
 
     // Reserve the writer before reading so concurrent patches see committed edits.
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let (status, metadata): (String, String) = transaction
-        .query_row(
-            "SELECT status, metadata FROM sessions WHERE session_id = ?1",
-            [session_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?
-        .context("session not found")?;
-    let original = json!({"status": status, "metadata": serde_json::from_str::<Value>(&metadata)?});
+    let (status, metadata) = session_state(&transaction, session_id)?;
+    let original = json!({"status": status, "metadata": metadata});
     let mut document = original.clone();
     json_patch::patch(&mut document, patch).context("apply JSON Patch")?;
 
@@ -90,15 +90,66 @@ pub(super) fn update(connection: &mut Connection, session_id: &str, patch: &Patc
         bail!("patch result must contain only status (active or inactive) and metadata (object)");
     };
     if document != original {
-        transaction.execute(
-            "UPDATE sessions SET status = ?2, metadata = ?3,
-             updated_at = max(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-                              strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'))
-             WHERE session_id = ?1",
-            (session_id, status, serde_json::to_string(metadata)?),
-        )?;
+        write_session(&transaction, session_id, status, metadata)?;
     }
     transaction.commit()?;
+    Ok(())
+}
+
+pub(super) fn record(
+    connection: &mut Connection,
+    session_id: &str,
+    candidates: Vec<Record>,
+) -> Result<Vec<Record>> {
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let (status, mut metadata) = session_state(&transaction, session_id)?;
+    let mut changes = Vec::new();
+    for entry in candidates {
+        let values = metadata
+            .entry(entry.key.clone())
+            .or_insert_with(|| Value::Array(Vec::new()))
+            .as_array_mut()
+            .with_context(|| format!("metadata key {:?} is not a list", entry.key))?;
+        if !values.contains(&entry.value) {
+            values.push(entry.value.clone());
+            changes.push(entry);
+        }
+    }
+    if !changes.is_empty() {
+        write_session(&transaction, session_id, &status, &metadata)?;
+    }
+    transaction.commit()?;
+    Ok(changes)
+}
+
+fn session_state(
+    connection: &Connection,
+    session_id: &str,
+) -> Result<(String, Map<String, Value>)> {
+    let (status, metadata): (String, String) = connection
+        .query_row(
+            "SELECT status, metadata FROM sessions WHERE session_id = ?1",
+            [session_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .context("session not found")?;
+    Ok((status, serde_json::from_str(&metadata)?))
+}
+
+fn write_session(
+    connection: &Connection,
+    session_id: &str,
+    status: &str,
+    metadata: &Map<String, Value>,
+) -> Result<()> {
+    connection.execute(
+        "UPDATE sessions SET status = ?2, metadata = ?3,
+         updated_at = max(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                          strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'))
+         WHERE session_id = ?1",
+        (session_id, status, serde_json::to_string(metadata)?),
+    )?;
     Ok(())
 }
 

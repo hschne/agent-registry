@@ -45,6 +45,20 @@ agr query "SELECT session_id, cwd FROM sessions WHERE json_extract(metadata, '$.
 
 The `sessions` table has `session_id`, `harness`, `cwd`, `status`, `metadata`, `created_at` and `updated_at`. The database is in `~/.local/share/agr/registry.db`.
 
+## Record tool results
+
+Install `jq` and add a rule to `~/.config/agr/rules.toml` (respects `XDG_CONFIG_HOME`):
+
+```toml
+[[observe]]
+tool = "mcp__linear__save_issue"
+record.linear_issues = 'select(.input | has("id") | not) | .result.url // empty'
+```
+
+`record.<key>` runs a jq filter over `{tool, input, result}` and adds new values to that key’s list. For Bash, use `tool = "bash"` and optionally a command prefix such as `command = "gh pr create"`.
+
+Preview with `agr observe --dry-run < tool-call.json`.
+
 ## Development
 
 ```sh
